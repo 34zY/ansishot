@@ -31,6 +31,61 @@ PAL = {
     90: (102, 102, 102), 91: (241, 76, 76), 92: (35, 209, 139), 93: (245, 245, 67),
     94: (59, 142, 234), 95: (214, 112, 214), 96: (41, 184, 219), 97: (255, 255, 255),
 }
+
+
+def _hex(h):
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _pal16(colors):
+    """Build a palette dict (keyed 30-37 normal, 90-97 bright) from 16 hex colors."""
+    rgb = [_hex(c) for c in colors]
+    d = {30 + i: rgb[i] for i in range(8)}
+    d.update({90 + i: rgb[8 + i] for i in range(8)})
+    return d
+
+
+# Named terminal palettes: 16 colors (0-7 normal, 8-15 bright) + default fg/bg.
+# Lets an image reproduce what the operator actually saw on the target terminal.
+PALETTES = {
+    "campbell": {"pal": _pal16([  # Windows Terminal default
+        "0C0C0C", "C50F1F", "13A10E", "C19C00", "0037DA", "881798", "3A96DD", "CCCCCC",
+        "767676", "E74856", "16C60C", "F9F1A5", "3B78FF", "B4009E", "61D6D6", "F2F2F2"]),
+        "fg": _hex("CCCCCC"), "bg": _hex("0C0C0C")},
+    "tango": {"pal": _pal16([  # GNOME Terminal
+        "000000", "CC0000", "4E9A06", "C4A000", "3465A4", "75507B", "06989A", "D3D7CF",
+        "555753", "EF2929", "8AE234", "FCE94F", "729FCF", "AD7FA8", "34E2E2", "EEEEEC"]),
+        "fg": _hex("D3D7CF"), "bg": _hex("2E3436")},
+    "dracula": {"pal": _pal16([
+        "21222C", "FF5555", "50FA7B", "F1FA8C", "BD93F9", "FF79C6", "8BE9FD", "F8F8F2",
+        "6272A4", "FF6E6E", "69FF94", "FFFFA5", "D6ACFF", "FF92DF", "A4FFFF", "FFFFFF"]),
+        "fg": _hex("F8F8F2"), "bg": _hex("282A36")},
+    "onedark": {"pal": _pal16([
+        "282C34", "E06C75", "98C379", "E5C07B", "61AFEF", "C678DD", "56B6C2", "ABB2BF",
+        "5C6370", "E06C75", "98C379", "E5C07B", "61AFEF", "C678DD", "56B6C2", "FFFFFF"]),
+        "fg": _hex("ABB2BF"), "bg": _hex("282C34")},
+    "solarized-dark": {"pal": _pal16([
+        "073642", "DC322F", "859900", "B58900", "268BD2", "D33682", "2AA198", "EEE8D5",
+        "002B36", "CB4B16", "586E75", "657B83", "839496", "6C71C4", "93A1A1", "FDF6E3"]),
+        "fg": _hex("839496"), "bg": _hex("002B36")},
+    "solarized-light": {"pal": _pal16([
+        "073642", "DC322F", "859900", "B58900", "268BD2", "D33682", "2AA198", "EEE8D5",
+        "002B36", "CB4B16", "586E75", "657B83", "839496", "6C71C4", "93A1A1", "FDF6E3"]),
+        "fg": _hex("657B83"), "bg": _hex("FDF6E3")},
+}
+
+
+def resolve_theme(name):
+    """Return {'pal', 'fg', 'bg'} for a terminal name or the builtin dark/light."""
+    if name in PALETTES:
+        return PALETTES[name]
+    t = THEMES.get(name, THEMES["dark"])
+    return {"pal": PAL, "fg": t["fg"], "bg": t["bg"]}
+
+
+THEME_NAMES = ["dark", "light"] + sorted(PALETTES)
+
 FONT_CANDIDATES = [
     r"C:\Windows\Fonts\consola.ttf", r"C:\Windows\Fonts\cour.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
@@ -111,10 +166,10 @@ def _font_variants(size):
     return variants
 
 
-def xterm256(n):
-    """Map an xterm 256-color index to an (r, g, b) tuple."""
+def xterm256(n, pal=PAL):
+    """Map an xterm 256-color index to an (r, g, b) tuple, using palette pal for 0-15."""
     if n < 16:                                  # 0-7 normal (30-37), 8-15 bright (90-97)
-        return PAL[(30 if n < 8 else 90) + (n % 8)]
+        return pal[(30 if n < 8 else 90) + (n % 8)]
     if n <= 231:                                # 6x6x6 color cube
         n -= 16
         steps = (0, 95, 135, 175, 215, 255)
@@ -123,7 +178,7 @@ def xterm256(n):
     return c, c, c
 
 
-def _sgr_simple(c, st, default_fg):
+def _sgr_simple(c, st, default_fg, pal=PAL):
     """Apply a single non-extended SGR code, mutating Style st in place."""
     if c == 0:
         st.__dict__.update(Style(fg=default_fg).__dict__)
@@ -154,20 +209,20 @@ def _sgr_simple(c, st, default_fg):
     elif c == 29:
         st.strike = False
     elif 30 <= c <= 37:
-        st.fg, st.fg_idx = PAL[c], c - 30
+        st.fg, st.fg_idx = pal[c], c - 30
     elif c == 39:
         st.fg, st.fg_idx = default_fg, None
     elif 40 <= c <= 47:
-        st.bg = PAL[c - 10]
+        st.bg = pal[c - 10]
     elif c == 49:
         st.bg = None
     elif 90 <= c <= 97:
-        st.fg, st.fg_idx = PAL[c], None
+        st.fg, st.fg_idx = pal[c], None
     elif 100 <= c <= 107:
-        st.bg = PAL[c - 10]
+        st.bg = pal[c - 10]
 
 
-def _sgr_colon(tok, st, default_fg):
+def _sgr_colon(tok, st, default_fg, pal=PAL):
     """Apply a colon-form SGR token, e.g. '38:5:196', '48:2::10:20:30', '4:3'."""
     sub = tok.split(":")
     try:
@@ -175,7 +230,7 @@ def _sgr_colon(tok, st, default_fg):
         if head in ("38", "48") and len(sub) >= 3:
             color = None
             if sub[1] == "5":
-                color = xterm256(int(sub[2]))
+                color = xterm256(int(sub[2]), pal)
             elif sub[1] == "2":
                 nums = [int(x) for x in sub[2:] if x != ""]  # colorspace field optional
                 if len(nums) >= 3:
@@ -186,19 +241,19 @@ def _sgr_colon(tok, st, default_fg):
                 else:
                     st.bg = color
         else:                                    # e.g. underline style '4:3'
-            _sgr_simple(int(head), st, default_fg)
+            _sgr_simple(int(head), st, default_fg, pal)
     except ValueError:
         pass
 
 
-def _apply_sgr(params, st, default_fg):
+def _apply_sgr(params, st, default_fg, pal=PAL):
     """Update Style st from an SGR parameter string (';' and ':' forms)."""
     tokens = params.split(";") if params else ["0"]
     i = 0
     while i < len(tokens):
         tok = tokens[i]
         if ":" in tok:                           # self-contained colon-form token
-            _sgr_colon(tok, st, default_fg)
+            _sgr_colon(tok, st, default_fg, pal)
             i += 1
             continue
         try:
@@ -209,7 +264,7 @@ def _apply_sgr(params, st, default_fg):
         if c in (38, 48) and i + 1 < len(tokens):    # ';'-form extended fg/bg
             color, adv = None, 1
             if tokens[i + 1] == "5" and i + 2 < len(tokens):
-                color, adv = xterm256(int(tokens[i + 2])), 3
+                color, adv = xterm256(int(tokens[i + 2]), pal), 3
             elif tokens[i + 1] == "2" and i + 4 < len(tokens):
                 color = (int(tokens[i + 2]), int(tokens[i + 3]), int(tokens[i + 4])); adv = 5
             if color is not None:
@@ -219,11 +274,11 @@ def _apply_sgr(params, st, default_fg):
                     st.bg = color
             i += adv
             continue
-        _sgr_simple(c, st, default_fg)
+        _sgr_simple(c, st, default_fg, pal)
         i += 1
 
 
-def parse_ansi(text, default_fg):
+def parse_ansi(text, default_fg, pal=PAL):
     """Return list of lines; each line = list of (text, Style) segments."""
     text = text.replace("\r", "")
     lines, cur, st, pos = [], [], Style(fg=default_fg), 0
@@ -239,7 +294,7 @@ def parse_ansi(text, default_fg):
                 cur = []
         sgr = m.group("sgr")
         if sgr is not None:                      # SGR: apply; any other escape is stripped
-            _apply_sgr(sgr, st, default_fg)
+            _apply_sgr(sgr, st, default_fg, pal)
     tail = text[pos:].split("\n")
     for i, part in enumerate(tail):
         if part:
@@ -258,11 +313,11 @@ def _canvas(lines, char_w, lh, bg):
     return Image.new("RGB", (W, H), bg)
 
 
-def _effective(st, theme_bg, bold_mode):
+def _effective(st, theme_bg, bold_mode, pal=PAL):
     """Resolve a Style to concrete (fg, bg_or_None) after bold/reverse/dim/conceal."""
     fg = st.fg
     if st.bold and bold_mode in ("bright", "both") and st.fg_idx is not None:
-        fg = PAL[90 + st.fg_idx]                 # bold brightens base ANSI colors
+        fg = pal[90 + st.fg_idx]                 # bold brightens base ANSI colors
     bg = st.bg
     if st.reverse:
         fg, bg = (bg if bg is not None else theme_bg), fg
@@ -273,7 +328,7 @@ def _effective(st, theme_bg, bold_mode):
     return fg, bg
 
 
-def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode):
+def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode, pal=PAL):
     d = ImageDraw.Draw(img)
     for i, dot in enumerate([(255, 95, 86), (255, 189, 46), (39, 201, 63)]):
         d.ellipse([PAD + i * 20, PAD // 2, PAD + i * 20 + 12, PAD // 2 + 12], fill=dot)
@@ -281,7 +336,7 @@ def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode):
     for ln in lines:
         x = PAD
         for text, st in ln:
-            fg, bg = _effective(st, theme_bg, bold_mode)
+            fg, bg = _effective(st, theme_bg, bold_mode, pal)
             w = char_w * len(text)
             if bg is not None and bg != theme_bg:
                 d.rectangle([x, y - 2, x + w, y + lh - 2], fill=bg)
@@ -296,12 +351,12 @@ def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode):
 
 
 def render_png(lines, out, size, theme, bold_mode="weight"):
-    c = THEMES[theme]
+    c = resolve_theme(theme)
     fonts = _font_variants(size)
     lh = size + 5
     char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=fonts[(False, False)]) or size * 0.6
     img = _canvas(lines, char_w, lh, c["bg"])
-    _draw(img, lines, fonts, char_w, lh, c["bg"], bold_mode)
+    _draw(img, lines, fonts, char_w, lh, c["bg"], bold_mode, c["pal"])
     img.save(out)
     return img.size
 
@@ -328,7 +383,7 @@ def _reveal_points(lines):
 
 
 def render_gif(lines, out, size, theme, delay, bold_mode="weight"):
-    c = THEMES[theme]
+    c = resolve_theme(theme)
     fonts = _font_variants(size)
     lh = size + 5
     char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=fonts[(False, False)]) or size * 0.6
@@ -336,7 +391,7 @@ def render_gif(lines, out, size, theme, delay, bold_mode="weight"):
     frames, durations = [], []
     for k in _reveal_points(lines):
         f = base.copy()
-        _draw(f, lines[:k], fonts, char_w, lh, c["bg"], bold_mode)
+        _draw(f, lines[:k], fonts, char_w, lh, c["bg"], bold_mode, c["pal"])
         frames.append(f.convert("P", palette=Image.ADAPTIVE))
         durations.append(int(delay * 1000))
     durations[-1] = 2500  # hold final frame
@@ -353,6 +408,8 @@ def main():
     ap.add_argument("--delay", type=float, default=0.7, help="GIF: seconds between a command and its output")
     ap.add_argument("--size", type=int, default=15, help="font size (default 15)")
     ap.add_argument("--light", action="store_true", help="light theme")
+    ap.add_argument("--terminal", choices=THEME_NAMES, metavar="NAME",
+                    help="terminal palette to reproduce: " + ", ".join(THEME_NAMES))
     ap.add_argument("--bold-mode", choices=("weight", "bright", "both"), default="weight",
                     help="how bold renders: weight (bold font), bright (brighten base colors), or both")
     a = ap.parse_args()
@@ -364,8 +421,9 @@ def main():
             text = f.read()
         stem = a.input.rsplit(".", 1)[0]
 
-    theme = "light" if a.light else "dark"
-    lines = parse_ansi(text.rstrip("\n"), THEMES[theme]["fg"])
+    theme = a.terminal or ("light" if a.light else "dark")
+    th = resolve_theme(theme)
+    lines = parse_ansi(text.rstrip("\n"), th["fg"], th["pal"])
     if a.gif:
         out = a.output or stem + ".gif"
         size = render_gif(lines, out, a.size, theme, a.delay, a.bold_mode)
@@ -410,6 +468,12 @@ def _selfcheck():
     st = parse_ansi("\x1b[1;31mx\x1b[0m", df)[0][0][1]
     assert _effective(st, df, "bright")[0] == PAL[91]
     assert _effective(st, df, "weight")[0] == PAL[31]
+    # named terminal palette: base colors and default fg/bg follow the palette
+    drac = resolve_theme("dracula")
+    assert drac["bg"] == _hex("282A36") and drac["pal"][31] == _hex("FF5555")
+    st = parse_ansi("\x1b[31mx\x1b[0m", drac["fg"], drac["pal"])[0][0][1]
+    assert st.fg == _hex("FF5555"), st
+    assert xterm256(1, drac["pal"]) == _hex("FF5555")  # 256 index 1 follows palette too
     # non-SGR escapes are stripped, not rendered as text
     ln = parse_ansi("\x1b]0;my title\x07\x1b[2Jkept\x1b[Kmore", df)
     assert "".join(t for t, _ in ln[0]) == "keptmore", ln

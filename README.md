@@ -76,8 +76,22 @@ Exposes one tool - `render_terminal(input, format, theme, size, delay)` - return
 | `--delay` | `0.7` | GIF: seconds between a command and its output |
 | `--size` | `15` | font size (px) |
 | `--light` | dark | light theme |
+| `--terminal` | - | reproduce a terminal's palette: `campbell`, `tango`, `dracula`, `onedark`, `solarized-dark`, `solarized-light` |
 | `--bold-mode` | `weight` | how bold renders: `weight` (bold font), `bright` (brighten base colors), `both` |
 | `-o` | `<input>.png/.gif` | output path |
+
+## Match the target terminal 🎯
+
+The 16 ANSI colors are not standard: red on Windows Terminal is not red on GNOME
+Terminal. Pick the palette the operator actually saw so the image matches reality:
+
+```bash
+ansishot recon.txt --terminal dracula
+ansishot recon.txt --terminal campbell   # Windows Terminal default
+```
+
+Truecolor captures (`38;2;r;g;b`) are palette-independent and always exact, so a
+truecolor capture reproduces perfectly whatever `--terminal` you pass.
 
 ## Keep the real colors 🎨
 

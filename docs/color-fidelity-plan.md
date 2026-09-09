@@ -74,6 +74,8 @@ dim assombrit ; underline dessine une ligne (pixel test a la hauteur attendue).
 
 Les 16 index ANSI + default fg/bg dependent du terminal. On rend ca **donnee**.
 
+[C.1-C.2 FAIT : presets integres + default fg/bg via --terminal]
+
 1. **Presets integres** : `PALETTES = {name: {0..15: (r,g,b), "fg":..., "bg":...}}`.
    Fournir au minimum : `vscode` (actuel), `xterm`, `tango` (GNOME), `campbell`
    (Windows Terminal), `solarized-dark`, `solarized-light`, `dracula`, `onedark`.
