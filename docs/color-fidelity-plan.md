@@ -83,6 +83,8 @@ Les 16 index ANSI + default fg/bg dependent du terminal. On rend ca **donnee**.
 2. **Mapping index->palette** : index 0-7 -> couleurs normales, 8-15 -> bright ;
    les 16 premieres entrees du 256 pointent sur cette palette (donc `38;5;1` suit
    la palette choisie). Le cube 6x6x6 et la rampe gris restent standard xterm.
+[C.3 FAIT : import via --palette pour WT/iTerm/Kitty/Xresources ; Alacritty non couvert]
+
 3. **Importer une vraie config** via `--palette FILE`, autodetection par extension /
    contenu :
    - **Windows Terminal** (JSON scheme) : cles `black..brightWhite`, `foreground`,

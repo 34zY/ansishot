@@ -87,11 +87,20 @@ Terminal. Pick the palette the operator actually saw so the image matches realit
 
 ```bash
 ansishot recon.txt --terminal dracula
-ansishot recon.txt --terminal campbell   # Windows Terminal default
+ansishot recon.txt --terminal campbell        # Windows Terminal default
+```
+
+Or import your terminal's exact config so the image matches your setup 1:1:
+
+```bash
+ansishot recon.txt --palette ~/.config/kitty/kitty.conf
+ansishot recon.txt --palette MyScheme.itermcolors      # iTerm2
+ansishot recon.txt --palette windows-terminal.json     # Windows Terminal scheme
+ansishot recon.txt --palette ~/.Xresources             # xterm / rxvt
 ```
 
 Truecolor captures (`38;2;r;g;b`) are palette-independent and always exact, so a
-truecolor capture reproduces perfectly whatever `--terminal` you pass.
+truecolor capture reproduces perfectly whatever palette you pass.
 
 ## Keep the real colors 🎨
 

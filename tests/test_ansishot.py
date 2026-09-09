@@ -4,10 +4,28 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from ansishot import (PAL, THEMES, parse_ansi, xterm256, _reveal_points,
-                      _effective, render_png, render_gif)
+from ansishot import (PAL, THEMES, PALETTES, parse_ansi, xterm256, _reveal_points,
+                      _effective, resolve_theme, _parse_palette, render_png, render_gif)
 
 DF = THEMES["dark"]["fg"]
+
+_WT = ('{"foreground":"#AABBCC","background":"#101112","black":"#000000","red":"#FF0000",'
+       '"green":"#00FF00","yellow":"#FFFF00","blue":"#0000FF","purple":"#FF00FF","cyan":"#00FFFF",'
+       '"white":"#FFFFFF","brightBlack":"#111111","brightRed":"#FF1111","brightGreen":"#11FF11",'
+       '"brightYellow":"#FFFF11","brightBlue":"#1111FF","brightPurple":"#FF11FF",'
+       '"brightCyan":"#11FFFF","brightWhite":"#EEEEEE"}')
+
+_ITERM = """<?xml version="1.0"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Ansi 1 Color</key><dict>
+<key>Red Component</key><real>1.0</real>
+<key>Green Component</key><real>0.0</real>
+<key>Blue Component</key><real>0.0</real></dict>
+%s</dict></plist>""" % "".join(
+    f"<key>Ansi {i} Color</key><dict><key>Red Component</key><real>0.0</real>"
+    f"<key>Green Component</key><real>0.0</real><key>Blue Component</key><real>0.0</real></dict>"
+    for i in list(range(0, 1)) + list(range(2, 16)))
 
 
 def _style(s):
@@ -72,6 +90,42 @@ def test_effective_bold_mode():
     st = _style("\x1b[1;31mx\x1b[0m")
     assert _effective(st, DF, "bright")[0] == PAL[91]   # brightened
     assert _effective(st, DF, "weight")[0] == PAL[31]   # unchanged
+
+
+def test_named_palette_changes_colors():
+    drac = resolve_theme("dracula")
+    assert drac["pal"][31] == PALETTES["dracula"]["pal"][31]
+    st = parse_ansi("\x1b[31mx\x1b[0m", drac["fg"], drac["pal"])[0][0][1]
+    assert st.fg == drac["pal"][31]
+    assert xterm256(1, drac["pal"]) == drac["pal"][31]
+
+
+def test_import_windows_terminal():
+    th = _parse_palette(_WT, "scheme.json")
+    assert th["pal"][31] == (255, 0, 0)      # red
+    assert th["pal"][35] == (255, 0, 255)    # purple -> index 5
+    assert th["fg"] == (170, 187, 204) and th["bg"] == (16, 17, 18)
+
+
+def test_import_iterm():
+    th = _parse_palette(_ITERM, "theme.itermcolors")
+    assert th["pal"][31] == (255, 0, 0)      # Ansi 1 Color -> red
+
+
+def test_import_xresources():
+    raw = ("*.color0: #000000\n*.color1: #ff0000\n"
+           + "".join(f"*.color{i}: #010101\n" for i in range(2, 16))
+           + "*.foreground: #cccccc\n*.background: #222222\n")
+    th = _parse_palette(raw)
+    assert th["pal"][31] == (255, 0, 0) and th["bg"] == (34, 34, 34)
+
+
+def test_import_kitty():
+    raw = ("color0 #000000\ncolor1 #ff0000\n"
+           + "".join(f"color{i} #020202\n" for i in range(2, 16))
+           + "foreground #dddddd\nbackground #010203\n")
+    th = _parse_palette(raw)
+    assert th["pal"][31] == (255, 0, 0) and th["bg"] == (1, 2, 3)
 
 
 def test_non_sgr_escapes_stripped():

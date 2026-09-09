@@ -77,7 +77,9 @@ PALETTES = {
 
 
 def resolve_theme(name):
-    """Return {'pal', 'fg', 'bg'} for a terminal name or the builtin dark/light."""
+    """Return {'pal', 'fg', 'bg'} for a resolved dict, a terminal name, or dark/light."""
+    if isinstance(name, dict):
+        return name
     if name in PALETTES:
         return PALETTES[name]
     t = THEMES.get(name, THEMES["dark"])
@@ -85,6 +87,73 @@ def resolve_theme(name):
 
 
 THEME_NAMES = ["dark", "light"] + sorted(PALETTES)
+
+
+def _build_palette(colors, fg=None, bg=None):
+    """Make a {'pal','fg','bg'} theme from 16 colors (hex str or rgb tuples)."""
+    def rgb(c):
+        return c if isinstance(c, tuple) else _hex(c)
+    r = [rgb(c) for c in colors]
+    pal = {30 + i: r[i] for i in range(8)}
+    pal.update({90 + i: r[8 + i] for i in range(8)})
+    return {"pal": pal, "fg": rgb(fg) if fg else r[7], "bg": rgb(bg) if bg else r[0]}
+
+
+def _pal_windows_terminal(raw):
+    import json
+    d = json.loads(raw)
+    if "schemes" in d:                           # a full settings.json -> first scheme
+        d = d["schemes"][0]
+    keys = ["black", "red", "green", "yellow", "blue", "purple", "cyan", "white",
+            "brightBlack", "brightRed", "brightGreen", "brightYellow",
+            "brightBlue", "brightPurple", "brightCyan", "brightWhite"]
+    return _build_palette([d[k] for k in keys], d.get("foreground"), d.get("background"))
+
+
+def _pal_iterm(raw):
+    import plistlib
+    d = plistlib.loads(raw.encode() if isinstance(raw, str) else raw)
+
+    def col(name):
+        c = d[name]
+        return tuple(round(c[k + " Component"] * 255) for k in ("Red", "Green", "Blue"))
+
+    colors = [col(f"Ansi {i} Color") for i in range(16)]
+    fg = col("Foreground Color") if "Foreground Color" in d else None
+    bg = col("Background Color") if "Background Color" in d else None
+    return _build_palette(colors, fg, bg)
+
+
+def _pal_kitty(raw):
+    m = dict(re.findall(r"(?m)^\s*(\w+)\s+(#[0-9a-fA-F]{6})", raw))
+    return _build_palette([m[f"color{i}"] for i in range(16)],
+                          m.get("foreground"), m.get("background"))
+
+
+def _pal_xresources(raw):
+    m = {}
+    for key, val in re.findall(r"(?m)^\s*[\w.*]*?\b(color\d+|foreground|background)\s*:\s*(#[0-9a-fA-F]{6})", raw):
+        m[key] = val
+    return _build_palette([m[f"color{i}"] for i in range(16)],
+                          m.get("foreground"), m.get("background"))
+
+
+def _parse_palette(raw, path=""):
+    low = path.lower()
+    if low.endswith(".itermcolors") or "<plist" in raw[:200]:
+        return _pal_iterm(raw)
+    if low.endswith(".json") or raw.lstrip().startswith("{"):
+        return _pal_windows_terminal(raw)
+    if re.search(r"(?m)^\s*color0\s+#", raw):
+        return _pal_kitty(raw)
+    return _pal_xresources(raw)
+
+
+def load_palette(path):
+    """Load a real terminal config (Windows Terminal .json, iTerm .itermcolors,
+    Kitty .conf, or Xresources) into a {'pal','fg','bg'} theme."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return _parse_palette(f.read(), path)
 
 FONT_CANDIDATES = [
     r"C:\Windows\Fonts\consola.ttf", r"C:\Windows\Fonts\cour.ttf",
@@ -410,6 +479,9 @@ def main():
     ap.add_argument("--light", action="store_true", help="light theme")
     ap.add_argument("--terminal", choices=THEME_NAMES, metavar="NAME",
                     help="terminal palette to reproduce: " + ", ".join(THEME_NAMES))
+    ap.add_argument("--palette", metavar="FILE",
+                    help="import a real terminal config (Windows Terminal .json, iTerm "
+                         ".itermcolors, Kitty .conf, or Xresources)")
     ap.add_argument("--bold-mode", choices=("weight", "bright", "both"), default="weight",
                     help="how bold renders: weight (bold font), bright (brighten base colors), or both")
     a = ap.parse_args()
@@ -421,15 +493,17 @@ def main():
             text = f.read()
         stem = a.input.rsplit(".", 1)[0]
 
-    theme = a.terminal or ("light" if a.light else "dark")
-    th = resolve_theme(theme)
+    if a.palette:
+        th = load_palette(a.palette)
+    else:
+        th = resolve_theme(a.terminal or ("light" if a.light else "dark"))
     lines = parse_ansi(text.rstrip("\n"), th["fg"], th["pal"])
     if a.gif:
         out = a.output or stem + ".gif"
-        size = render_gif(lines, out, a.size, theme, a.delay, a.bold_mode)
+        size = render_gif(lines, out, a.size, th, a.delay, a.bold_mode)
     else:
         out = a.output or stem + ".png"
-        size = render_png(lines, out, a.size, theme, a.bold_mode)
+        size = render_png(lines, out, a.size, th, a.bold_mode)
     print(f"wrote {out} {size}")
 
 
@@ -474,6 +548,22 @@ def _selfcheck():
     st = parse_ansi("\x1b[31mx\x1b[0m", drac["fg"], drac["pal"])[0][0][1]
     assert st.fg == _hex("FF5555"), st
     assert xterm256(1, drac["pal"]) == _hex("FF5555")  # 256 index 1 follows palette too
+    # import real terminal configs (chantier 4)
+    wt = _parse_palette('{"foreground":"#AABBCC","background":"#101112","black":"#000000",'
+                        '"red":"#FF0000","green":"#00FF00","yellow":"#FFFF00","blue":"#0000FF",'
+                        '"purple":"#FF00FF","cyan":"#00FFFF","white":"#FFFFFF","brightBlack":"#111111",'
+                        '"brightRed":"#FF1111","brightGreen":"#11FF11","brightYellow":"#FFFF11",'
+                        '"brightBlue":"#1111FF","brightPurple":"#FF11FF","brightCyan":"#11FFFF",'
+                        '"brightWhite":"#EEEEEE"}', "scheme.json")
+    assert wt["pal"][31] == (255, 0, 0) and wt["fg"] == (170, 187, 204) and wt["bg"] == (16, 17, 18)
+    xr = _parse_palette("*.color0: #000000\n*.color1: #ff0000\n"
+                        + "".join(f"*.color{i}: #010101\n" for i in range(2, 16))
+                        + "*.foreground: #cccccc\n*.background: #222222\n")
+    assert xr["pal"][31] == (255, 0, 0) and xr["bg"] == (34, 34, 34)
+    kt = _parse_palette("color0 #000000\ncolor1 #ff0000\n"
+                        + "".join(f"color{i} #020202\n" for i in range(2, 16))
+                        + "foreground #dddddd\nbackground #010203\n")
+    assert kt["pal"][31] == (255, 0, 0) and kt["bg"] == (1, 2, 3)
     # non-SGR escapes are stripped, not rendered as text
     ln = parse_ansi("\x1b]0;my title\x07\x1b[2Jkept\x1b[Kmore", df)
     assert "".join(t for t, _ in ln[0]) == "keptmore", ln
