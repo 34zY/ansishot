@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ansishot"
+version = "0.1.0"
+description = "Render terminal output (ANSI colors) to PNG or animated GIF"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [{ name = "34zY" }]
+keywords = ["terminal", "ansi", "png", "gif", "screenshot", "asciinema", "pentest", "report"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: Utilities",
+]
+dependencies = ["pillow>=9"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+ansishot = "ansishot:main"
+ansishot-mcp = "ansishot_mcp:run"
+
+[project.urls]
+Homepage = "https://github.com/34zY/ansishot"
+Issues = "https://github.com/34zY/ansishot/issues"
+
+[tool.hatch.build.targets.wheel]
+# single-file modules, not a package
+include = ["ansishot.py", "ansishot_mcp.py"]
+
+[tool.hatch.build.targets.sdist]
+include = ["ansishot.py", "ansishot_mcp.py", "README.md", "LICENSE", "tests", "examples"]

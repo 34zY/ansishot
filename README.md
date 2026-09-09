@@ -1,0 +1,108 @@
+<h1 align="center">ansishot</h1>
+
+<p align="center"><b>Turn ugly terminal copy-paste into clean PNGs & GIFs.</b><br>
+Full ANSI color · animated GIFs · one command · zero config.</p>
+
+<p align="center">
+  <img alt="MIT" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.9%2B-blue">
+  <img alt="deps" src="https://img.shields.io/badge/deps-pillow-orange">
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-ready-8A2BE2">
+</p>
+
+<p align="center">
+  <img src="examples/recon.gif" alt="ansishot demo" width="540">
+</p>
+
+```bash
+pip install ansishot
+ansishot recon.txt --gif        # -> recon.gif  🎬
+```
+
+That's it. Point it at any terminal output, get a shareable image.
+
+---
+
+## Why
+
+Screenshots of your terminal are inconsistent and copy-pasted output is grey and
+lifeless. **ansishot** renders the real thing - ANSI colors and all - into crisp
+PNGs for docs and reports, or GIFs that replay a command then its output. Great
+for READMEs, bug reports, and pentest evidence.
+
+- 🎨 **Real colors** - ANSI 16 / 256 / truecolor
+- 🎬 **Smart GIFs** - the command appears, pause, then its whole output at once (no line-by-line noise)
+- 🪶 **One dependency** (Pillow), single file, importable as a library
+- 🔌 **Plugs into your tools** - Claude Code plugin + MCP server for any agent
+
+## Quickstart
+
+```bash
+ansishot recon.txt                 # -> recon.png
+ansishot recon.txt --gif           # -> recon.gif  (animated)
+ansishot recon.txt --light --size 16
+cat output | ansishot - -o out.png # from stdin
+```
+
+## Use it in Claude & your editor 🔌
+
+**Claude Code plugin** - one install, then a `/ansishot` command:
+
+```
+/plugin marketplace add 34zY/ansishot
+/plugin install ansishot
+/ansishot recon.txt --gif
+```
+
+**MCP server** - one server, every MCP host (Claude, OpenCode, Cursor, Hermes…):
+
+```bash
+pip install "ansishot[mcp]"
+```
+
+<table>
+<tr><td><b>Claude</b></td><td><code>{ "mcpServers": { "ansishot": { "command": "ansishot-mcp" } } }</code></td></tr>
+<tr><td><b>OpenCode</b></td><td><code>{ "mcp": { "ansishot": { "type": "local", "command": ["ansishot-mcp"] } } }</code></td></tr>
+<tr><td><b>Any client</b></td><td>stdio server, command <code>ansishot-mcp</code> (or <code>uvx --from "ansishot[mcp]" ansishot-mcp</code>)</td></tr>
+</table>
+
+Exposes one tool - `render_terminal(input, format, theme, size, delay)` - returning the image inline.
+
+## Options
+
+| Flag | Default | What |
+|------|---------|------|
+| `--gif` | off | animated GIF instead of PNG |
+| `--delay` | `0.7` | GIF: seconds between a command and its output |
+| `--size` | `15` | font size (px) |
+| `--light` | dark | light theme |
+| `-o` | `<input>.png/.gif` | output path |
+
+## Keep the real colors 🎨
+
+A plain pipe (`cmd > file.txt`) usually strips color - tools detect they aren't
+writing to a terminal. Capture through a pty instead:
+
+```bash
+script -qc 'ip -c a; ss -tunlp' recon.txt   # keeps ANSI from any command
+# or force per tool:  ip -c=always … ,  ls --color=always ,  grep --color=always
+```
+
+## As a library
+
+```python
+from ansishot import parse_ansi, render_png, render_gif, THEMES
+lines = parse_ansi(open("recon.txt").read(), THEMES["dark"]["fg"])
+render_gif(lines, "out.gif", size=15, theme="dark", delay=0.7)
+```
+
+## Develop
+
+```bash
+pip install -e ".[dev]"
+python ansishot.py --selfcheck && pytest -q
+```
+
+## License
+
+MIT

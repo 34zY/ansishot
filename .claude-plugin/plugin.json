@@ -1,0 +1,6 @@
+{
+  "name": "ansishot",
+  "description": "Render terminal output (ANSI colors) to PNG or animated GIF",
+  "version": "0.1.0",
+  "commands": ["./commands/ansishot.md"]
+}

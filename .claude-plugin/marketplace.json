@@ -1,0 +1,7 @@
+{
+  "name": "ansishot",
+  "owner": { "name": "34zY" },
+  "plugins": [
+    { "name": "ansishot", "source": ".", "description": "Terminal output → PNG/GIF" }
+  ]
+}
