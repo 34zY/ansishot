@@ -28,7 +28,7 @@ Manques qui cassent la fidelite :
 - **Palette non configurable** : impossible de coller la palette du terminal vise.
 - **Default fg/bg** codes en dur, non lies au theme du terminal.
 
-## 2. Workstream A - Durcir la reconnaissance (fondation)
+## 2. Workstream A - Durcir la reconnaissance (fondation) [FAIT]
 
 Faible risque, gros gain de fidelite. A faire en premier.
 
@@ -46,7 +46,7 @@ Faible risque, gros gain de fidelite. A faire en premier.
 Tests : parser `38:5:n`, `38:2::r:g:b`, une ligne avec OSC + SGR, un CSI curseur
 au milieu du texte -> le texte reste, l'escape disparait.
 
-## 3. Workstream B - Attributs SGR complets + rendu
+## 3. Workstream B - Attributs SGR complets + rendu [FAIT]
 
 Le modele de segment passe de `(text, color)` a `(text, style)` ou `style` porte :
 `fg, bg, bold, dim, italic, underline, reverse, conceal, strike`. Namedtuple avec
