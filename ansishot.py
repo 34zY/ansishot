@@ -17,6 +17,7 @@ A plain pipe (cmd > file) usually strips color because tools detect a non-tty.
 import argparse
 import re
 import sys
+from dataclasses import dataclass, replace
 from PIL import Image, ImageDraw, ImageFont
 
 THEMES = {
@@ -47,6 +48,38 @@ ANSI = re.compile(
 )
 
 
+@dataclass
+class Style:
+    """Terminal cell style. fg_idx (0-7) is set when fg is a base ANSI color, so
+    bold can pick the matching bright variant under --bold-mode bright/both."""
+    fg: tuple
+    bg: tuple = None            # None = terminal default background
+    fg_idx: int = None          # 0-7 if fg came from a 30-37 code, else None
+    bold: bool = False
+    dim: bool = False
+    italic: bool = False
+    underline: bool = False
+    reverse: bool = False
+    conceal: bool = False
+    strike: bool = False
+
+
+def _blend(c1, c2, t):
+    """Linear blend of two RGB colors, t in [0, 1]."""
+    return tuple(round(a + (b - a) * t) for a, b in zip(c1, c2))
+
+
+# (regular, bold, italic, bold-italic) font families, first that loads wins.
+FONT_FAMILIES = [
+    (r"C:\Windows\Fonts\consola.ttf", r"C:\Windows\Fonts\consolab.ttf",
+     r"C:\Windows\Fonts\consolai.ttf", r"C:\Windows\Fonts\consolaz.ttf"),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
+     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-BoldOblique.ttf"),
+]
+
+
 def load_font(size):
     for p in FONT_CANDIDATES:
         try:
@@ -54,6 +87,28 @@ def load_font(size):
         except OSError:
             continue
     return ImageFont.load_default()
+
+
+def _font_variants(size):
+    """Return {(bold, italic): font}. Missing variants fall back to regular."""
+    reg = load_font(size)
+    variants = {k: reg for k in ((False, False), (True, False), (False, True), (True, True))}
+    for r_, b_, i_, z_ in FONT_FAMILIES:
+        try:
+            base = ImageFont.truetype(r_, size)
+        except OSError:
+            continue
+
+        def _try(path, fb=base):
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                return fb
+
+        variants = {(False, False): base, (True, False): _try(b_),
+                    (False, True): _try(i_), (True, True): _try(z_)}
+        break
+    return variants
 
 
 def xterm256(n):
@@ -68,49 +123,82 @@ def xterm256(n):
     return c, c, c
 
 
-def _sgr_simple(c, fg, bold, default_fg):
-    """Apply a single non-extended SGR code, return (fg, bold)."""
+def _sgr_simple(c, st, default_fg):
+    """Apply a single non-extended SGR code, mutating Style st in place."""
     if c == 0:
-        return default_fg, False
-    if c == 1:
-        return fg, True
-    if c == 22:
-        return fg, False
-    if c == 39:
-        return default_fg, bold
-    if 30 <= c <= 37:
-        return (PAL[c + 60] if bold else PAL[c]), bold  # bold -> bright variant
-    if 90 <= c <= 97:
-        return PAL[c], bold
-    return fg, bold
+        st.__dict__.update(Style(fg=default_fg).__dict__)
+    elif c == 1:
+        st.bold = True
+    elif c == 2:
+        st.dim = True
+    elif c == 3:
+        st.italic = True
+    elif c == 4:
+        st.underline = True
+    elif c == 7:
+        st.reverse = True
+    elif c == 8:
+        st.conceal = True
+    elif c == 9:
+        st.strike = True
+    elif c == 22:
+        st.bold = st.dim = False
+    elif c == 23:
+        st.italic = False
+    elif c == 24:
+        st.underline = False
+    elif c == 27:
+        st.reverse = False
+    elif c == 28:
+        st.conceal = False
+    elif c == 29:
+        st.strike = False
+    elif 30 <= c <= 37:
+        st.fg, st.fg_idx = PAL[c], c - 30
+    elif c == 39:
+        st.fg, st.fg_idx = default_fg, None
+    elif 40 <= c <= 47:
+        st.bg = PAL[c - 10]
+    elif c == 49:
+        st.bg = None
+    elif 90 <= c <= 97:
+        st.fg, st.fg_idx = PAL[c], None
+    elif 100 <= c <= 107:
+        st.bg = PAL[c - 10]
 
 
-def _sgr_colon(tok, fg, bold, default_fg):
-    """Apply a colon-form SGR token, e.g. '38:5:196' or '38:2::200:100:50'."""
+def _sgr_colon(tok, st, default_fg):
+    """Apply a colon-form SGR token, e.g. '38:5:196', '48:2::10:20:30', '4:3'."""
     sub = tok.split(":")
     try:
-        if sub[0] == "38" and len(sub) >= 3:
+        head = sub[0]
+        if head in ("38", "48") and len(sub) >= 3:
+            color = None
             if sub[1] == "5":
-                return xterm256(int(sub[2])), bold
-            if sub[1] == "2":
+                color = xterm256(int(sub[2]))
+            elif sub[1] == "2":
                 nums = [int(x) for x in sub[2:] if x != ""]  # colorspace field optional
                 if len(nums) >= 3:
-                    return tuple(nums[-3:]), bold
-        elif sub[0] not in ("38", "48"):        # e.g. underline '4:3' -> simple code
-            return _sgr_simple(int(sub[0]), fg, bold, default_fg)
+                    color = tuple(nums[-3:])
+            if color is not None:
+                if head == "38":
+                    st.fg, st.fg_idx = color, None
+                else:
+                    st.bg = color
+        else:                                    # e.g. underline style '4:3'
+            _sgr_simple(int(head), st, default_fg)
     except ValueError:
         pass
-    return fg, bold                              # 48 (bg) and malformed: ignore
 
 
-def _apply_sgr(params, fg, bold, default_fg):
-    """Update (fg, bold) from an SGR parameter string (';' and ':' forms, 16/256/truecolor)."""
+def _apply_sgr(params, st, default_fg):
+    """Update Style st from an SGR parameter string (';' and ':' forms)."""
     tokens = params.split(";") if params else ["0"]
     i = 0
     while i < len(tokens):
         tok = tokens[i]
         if ":" in tok:                           # self-contained colon-form token
-            fg, bold = _sgr_colon(tok, fg, bold, default_fg)
+            _sgr_colon(tok, st, default_fg)
             i += 1
             continue
         try:
@@ -118,40 +206,44 @@ def _apply_sgr(params, fg, bold, default_fg):
         except ValueError:
             i += 1
             continue
-        if c == 38 and i + 1 < len(tokens):      # ';'-form extended foreground
+        if c in (38, 48) and i + 1 < len(tokens):    # ';'-form extended fg/bg
+            color, adv = None, 1
             if tokens[i + 1] == "5" and i + 2 < len(tokens):
-                fg = xterm256(int(tokens[i + 2])); i += 3; continue
-            if tokens[i + 1] == "2" and i + 4 < len(tokens):
-                fg = (int(tokens[i + 2]), int(tokens[i + 3]), int(tokens[i + 4])); i += 5; continue
-        elif c == 48 and i + 1 < len(tokens):    # ';'-form extended background: consume, ignore
-            i += 3 if tokens[i + 1] == "5" else 5 if tokens[i + 1] == "2" else 1
+                color, adv = xterm256(int(tokens[i + 2])), 3
+            elif tokens[i + 1] == "2" and i + 4 < len(tokens):
+                color = (int(tokens[i + 2]), int(tokens[i + 3]), int(tokens[i + 4])); adv = 5
+            if color is not None:
+                if c == 38:
+                    st.fg, st.fg_idx = color, None
+                else:
+                    st.bg = color
+            i += adv
             continue
-        fg, bold = _sgr_simple(c, fg, bold, default_fg)
+        _sgr_simple(c, st, default_fg)
         i += 1
-    return fg, bold
 
 
 def parse_ansi(text, default_fg):
-    """Return list of lines; each line = list of (text, (r,g,b)) segments."""
+    """Return list of lines; each line = list of (text, Style) segments."""
     text = text.replace("\r", "")
-    lines, cur, fg, bold, pos = [], [], default_fg, False, 0
+    lines, cur, st, pos = [], [], Style(fg=default_fg), 0
     for m in ANSI.finditer(text):
         chunk = text[pos:m.start()]
         pos = m.end()
         parts = chunk.split("\n")
         for i, part in enumerate(parts):
             if part:
-                cur.append((part, fg))
+                cur.append((part, replace(st)))   # snapshot current style
             if i < len(parts) - 1:
                 lines.append(cur)
                 cur = []
         sgr = m.group("sgr")
         if sgr is not None:                      # SGR: apply; any other escape is stripped
-            fg, bold = _apply_sgr(sgr, fg, bold, default_fg)
+            _apply_sgr(sgr, st, default_fg)
     tail = text[pos:].split("\n")
     for i, part in enumerate(tail):
         if part:
-            cur.append((part, fg))
+            cur.append((part, replace(st)))
         if i < len(tail) - 1:
             lines.append(cur)
             cur = []
@@ -159,33 +251,57 @@ def parse_ansi(text, default_fg):
     return lines
 
 
-def _canvas(lines, font, char_w, lh, bg):
+def _canvas(lines, char_w, lh, bg):
     maxlen = max((sum(len(t) for t, _ in ln) for ln in lines), default=40)
     W = int(PAD * 2 + char_w * max(maxlen, 30))
     H = PAD * 2 + lh * (len(lines) + 2)
     return Image.new("RGB", (W, H), bg)
 
 
-def _draw(img, lines, font, char_w, lh):
+def _effective(st, theme_bg, bold_mode):
+    """Resolve a Style to concrete (fg, bg_or_None) after bold/reverse/dim/conceal."""
+    fg = st.fg
+    if st.bold and bold_mode in ("bright", "both") and st.fg_idx is not None:
+        fg = PAL[90 + st.fg_idx]                 # bold brightens base ANSI colors
+    bg = st.bg
+    if st.reverse:
+        fg, bg = (bg if bg is not None else theme_bg), fg
+    if st.conceal:
+        fg = bg if bg is not None else theme_bg
+    if st.dim:
+        fg = _blend(fg, bg if bg is not None else theme_bg, 0.5)
+    return fg, bg
+
+
+def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode):
     d = ImageDraw.Draw(img)
     for i, dot in enumerate([(255, 95, 86), (255, 189, 46), (39, 201, 63)]):
         d.ellipse([PAD + i * 20, PAD // 2, PAD + i * 20 + 12, PAD // 2 + 12], fill=dot)
     y = PAD + lh
     for ln in lines:
         x = PAD
-        for text, color in ln:
-            d.text((x, y), text, font=font, fill=color)
-            x += char_w * len(text)
+        for text, st in ln:
+            fg, bg = _effective(st, theme_bg, bold_mode)
+            w = char_w * len(text)
+            if bg is not None and bg != theme_bg:
+                d.rectangle([x, y - 2, x + w, y + lh - 2], fill=bg)
+            weight_bold = st.bold and bold_mode in ("weight", "both")
+            d.text((x, y), text, font=fonts[(weight_bold, st.italic)], fill=fg)
+            if st.underline:
+                d.line([x, y + lh - 4, x + w, y + lh - 4], fill=fg, width=1)
+            if st.strike:
+                d.line([x, y + lh // 2, x + w, y + lh // 2], fill=fg, width=1)
+            x += w
         y += lh
 
 
-def render_png(lines, out, size, theme):
+def render_png(lines, out, size, theme, bold_mode="weight"):
     c = THEMES[theme]
-    font = load_font(size)
+    fonts = _font_variants(size)
     lh = size + 5
-    char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=font) or size * 0.6
-    img = _canvas(lines, font, char_w, lh, c["bg"])
-    _draw(img, lines, font, char_w, lh)
+    char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=fonts[(False, False)]) or size * 0.6
+    img = _canvas(lines, char_w, lh, c["bg"])
+    _draw(img, lines, fonts, char_w, lh, c["bg"], bold_mode)
     img.save(out)
     return img.size
 
@@ -211,16 +327,16 @@ def _reveal_points(lines):
     return sorted(set(pts))
 
 
-def render_gif(lines, out, size, theme, delay):
+def render_gif(lines, out, size, theme, delay, bold_mode="weight"):
     c = THEMES[theme]
-    font = load_font(size)
+    fonts = _font_variants(size)
     lh = size + 5
-    char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=font) or size * 0.6
-    base = _canvas(lines, font, char_w, lh, c["bg"])
+    char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=fonts[(False, False)]) or size * 0.6
+    base = _canvas(lines, char_w, lh, c["bg"])
     frames, durations = [], []
     for k in _reveal_points(lines):
         f = base.copy()
-        _draw(f, lines[:k], font, char_w, lh)
+        _draw(f, lines[:k], fonts, char_w, lh, c["bg"], bold_mode)
         frames.append(f.convert("P", palette=Image.ADAPTIVE))
         durations.append(int(delay * 1000))
     durations[-1] = 2500  # hold final frame
@@ -237,6 +353,8 @@ def main():
     ap.add_argument("--delay", type=float, default=0.7, help="GIF: seconds between a command and its output")
     ap.add_argument("--size", type=int, default=15, help="font size (default 15)")
     ap.add_argument("--light", action="store_true", help="light theme")
+    ap.add_argument("--bold-mode", choices=("weight", "bright", "both"), default="weight",
+                    help="how bold renders: weight (bold font), bright (brighten base colors), or both")
     a = ap.parse_args()
 
     if a.input == "-":
@@ -250,49 +368,61 @@ def main():
     lines = parse_ansi(text.rstrip("\n"), THEMES[theme]["fg"])
     if a.gif:
         out = a.output or stem + ".gif"
-        size = render_gif(lines, out, a.size, theme, a.delay)
+        size = render_gif(lines, out, a.size, theme, a.delay, a.bold_mode)
     else:
         out = a.output or stem + ".png"
-        size = render_png(lines, out, a.size, theme)
+        size = render_png(lines, out, a.size, theme, a.bold_mode)
     print(f"wrote {out} {size}")
 
 
 def _selfcheck():
     import os, tempfile
     df = THEMES["dark"]["fg"]
-    # ANSI parsing: green then reset
+    # ANSI parsing: green then reset (segments carry a Style)
     ln = parse_ansi("\x1b[32mgreen\x1b[0m plain", df)
-    assert ln[0][0] == ("green", PAL[32]) and ln[0][1][1] == df, ln
-    # bold red -> bright red
+    assert ln[0][0][0] == "green" and ln[0][0][1].fg == PAL[32] and ln[0][1][1].fg == df, ln
+    # bold: color stays base, bold flag set (bold-mode decides brightening at render)
     ln = parse_ansi("\x1b[1;31mbold\x1b[0m", df)
-    assert ln[0][0][1] == PAL[91], ln
+    assert ln[0][0][1].fg == PAL[31] and ln[0][0][1].bold and ln[0][0][1].fg_idx == 1, ln
     # 256-color cube + truecolor
     assert xterm256(196) == (255, 0, 0), xterm256(196)
-    ln = parse_ansi("\x1b[38;5;196mred256\x1b[0m", df)
-    assert ln[0][0][1] == (255, 0, 0), ln
-    ln = parse_ansi("\x1b[38;2;10;20;30mtrue\x1b[0m", df)
-    assert ln[0][0][1] == (10, 20, 30), ln
-    # background codes are consumed, not mistaken for fg
-    ln = parse_ansi("\x1b[48;5;21;38;2;1;2;3mx\x1b[0m", df)
-    assert ln[0][0][1] == (1, 2, 3), ln
-    # colon-form SGR (libvte/tmux): 256 and truecolor, with/without colorspace field
-    assert parse_ansi("\x1b[38:5:196mx\x1b[0m", df)[0][0][1] == (255, 0, 0)
-    assert parse_ansi("\x1b[38:2::200:100:50mx\x1b[0m", df)[0][0][1] == (200, 100, 50)
-    assert parse_ansi("\x1b[38:2:0:1:2:3mx\x1b[0m", df)[0][0][1] == (1, 2, 3)
+    assert parse_ansi("\x1b[38;5;196mx\x1b[0m", df)[0][0][1].fg == (255, 0, 0)
+    assert parse_ansi("\x1b[38;2;10;20;30mx\x1b[0m", df)[0][0][1].fg == (10, 20, 30)
+    # background color is now captured, not discarded
+    st = parse_ansi("\x1b[41mx\x1b[0m", df)[0][0][1]
+    assert st.bg == PAL[31] and st.fg == df, st
+    st = parse_ansi("\x1b[48;5;21;38;2;1;2;3mx\x1b[0m", df)[0][0][1]
+    assert st.fg == (1, 2, 3) and st.bg == xterm256(21), st
+    # attributes
+    assert parse_ansi("\x1b[7mx\x1b[0m", df)[0][0][1].reverse
+    assert parse_ansi("\x1b[4mx\x1b[0m", df)[0][0][1].underline
+    assert parse_ansi("\x1b[2mx\x1b[0m", df)[0][0][1].dim
+    assert parse_ansi("\x1b[3mx\x1b[0m", df)[0][0][1].italic
+    # colon-form SGR (libvte/tmux): fg + bg
+    assert parse_ansi("\x1b[38:5:196mx\x1b[0m", df)[0][0][1].fg == (255, 0, 0)
+    assert parse_ansi("\x1b[38:2::200:100:50mx\x1b[0m", df)[0][0][1].fg == (200, 100, 50)
+    assert parse_ansi("\x1b[48:2:0:1:2:3mx\x1b[0m", df)[0][0][1].bg == (1, 2, 3)
+    # reverse resolves to swapped fg/bg
+    st = parse_ansi("\x1b[31;7mx\x1b[0m", df)[0][0][1]
+    fg, bg = _effective(st, (0, 0, 0), "weight")
+    assert fg == (0, 0, 0) and bg == PAL[31], (fg, bg)
+    # bold-mode bright brightens a base color; weight does not
+    st = parse_ansi("\x1b[1;31mx\x1b[0m", df)[0][0][1]
+    assert _effective(st, df, "bright")[0] == PAL[91]
+    assert _effective(st, df, "weight")[0] == PAL[31]
     # non-SGR escapes are stripped, not rendered as text
     ln = parse_ansi("\x1b]0;my title\x07\x1b[2Jkept\x1b[Kmore", df)
     assert "".join(t for t, _ in ln[0]) == "keptmore", ln
     # bare reset \x1b[m
     ln = parse_ansi("\x1b[31mred\x1b[mplain", df)
-    assert ln[0][0][1] == PAL[31] and ln[0][1][1] == df, ln
+    assert ln[0][0][1].fg == PAL[31] and ln[0][1][1].fg == df, ln
     # newlines split lines
-    ln = parse_ansi("a\nb\nc", df)
-    assert len(ln) == 3, ln
+    assert len(parse_ansi("a\nb\nc", df)) == 3
     # GIF grouping: 2 commands -> command frame + output frame each
     grp = parse_ansi("u@h:~$ cmd1\nout1\nout2\nu@h:~$ cmd2\nout3", df)
     assert _reveal_points(grp) == [1, 3, 4, 5], _reveal_points(grp)
     tmp = os.path.join(tempfile.gettempdir(), "_t2p")
-    render_png(parse_ansi("pentest@t:~$ \x1b[36mip a\x1b[0m", df), tmp + ".png", 15, "dark")
+    render_png(parse_ansi("pentest@t:~$ \x1b[1;36mip a\x1b[0m \x1b[41;4mX\x1b[0m", df), tmp + ".png", 15, "dark", "both")
     render_gif(parse_ansi("l1\nl2\nl3", df), tmp + ".gif", 15, "dark", 0.3)
     assert os.path.getsize(tmp + ".png") > 0 and os.path.getsize(tmp + ".gif") > 0
     os.remove(tmp + ".png"); os.remove(tmp + ".gif")

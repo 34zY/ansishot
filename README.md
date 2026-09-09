@@ -30,7 +30,7 @@ lifeless. **ansishot** renders the real thing - ANSI colors and all - into crisp
 PNGs for docs and reports, or GIFs that replay a command then its output. Great
 for READMEs, bug reports, and pentest evidence.
 
-- 🎨 **Real colors** - ANSI 16 / 256 / truecolor
+- 🎨 **Real colors & styles** - ANSI 16 / 256 / truecolor, plus bold, dim, italic, underline, strikethrough, reverse and background colors
 - 🎬 **Smart GIFs** - the command appears, pause, then its whole output at once (no line-by-line noise)
 - 🪶 **One dependency** (Pillow), single file, importable as a library
 - 🔌 **Plugs into your tools** - Claude Code plugin + MCP server for any agent
@@ -76,6 +76,7 @@ Exposes one tool - `render_terminal(input, format, theme, size, delay)` - return
 | `--delay` | `0.7` | GIF: seconds between a command and its output |
 | `--size` | `15` | font size (px) |
 | `--light` | dark | light theme |
+| `--bold-mode` | `weight` | how bold renders: `weight` (bold font), `bright` (brighten base colors), `both` |
 | `-o` | `<input>.png/.gif` | output path |
 
 ## Keep the real colors 🎨
