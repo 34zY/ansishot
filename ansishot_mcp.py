@@ -11,7 +11,7 @@ import tempfile
 
 from mcp.server.fastmcp import FastMCP, Image
 
-from ansishot import THEMES, parse_ansi, render_png, render_gif
+from ansishot import THEME_NAMES, resolve_theme, load_palette, parse_ansi, render_png, render_gif
 
 mcp = FastMCP("ansishot")
 
@@ -24,9 +24,11 @@ os.makedirs(OUT_DIR, exist_ok=True)
 def render_terminal(
     input: str,
     format: str = "png",
-    theme: str = "dark",
+    terminal: str = "dark",
+    palette: str = None,
     size: int = 15,
     delay: float = 0.7,
+    bold_mode: str = "weight",
     name: str = "terminal",
 ) -> list:
     """Render terminal output (with ANSI colors) to a PNG or animated GIF.
@@ -36,17 +38,27 @@ def render_terminal(
             .txt file. Capture with `script -qc '<cmd>' out.txt` to keep colors.
         format: "png" (single image) or "gif" (command types, then its whole
             output appears after `delay`).
-        theme: "dark" or "light".
+        terminal: palette to reproduce the target terminal's colors, one of
+            dark, light, campbell, tango, dracula, onedark, solarized-dark,
+            solarized-light.
+        palette: path to a real terminal config to import (Windows Terminal .json,
+            iTerm .itermcolors, Kitty .conf, or Xresources). Overrides `terminal`.
         size: Font size in px (default 15).
         delay: Seconds between a command and its output, GIF only.
+        bold_mode: how bold renders - weight (bold font), bright (brighten base
+            colors), or both.
         name: Base filename (no extension) for the output.
 
     Returns the output file path plus the rendered image inline.
     """
     if format not in ("png", "gif"):
         raise ValueError("format must be 'png' or 'gif'")
-    if theme not in THEMES:
-        raise ValueError(f"theme must be one of {list(THEMES)}")
+    if bold_mode not in ("weight", "bright", "both"):
+        raise ValueError("bold_mode must be weight, bright, or both")
+    if palette is None and terminal not in THEME_NAMES:
+        raise ValueError(f"terminal must be one of {THEME_NAMES}")
+
+    th = load_palette(palette) if palette else resolve_theme(terminal)
 
     # input is a file path only if it actually exists as a file; else it's text.
     if os.path.isfile(input):
@@ -55,14 +67,14 @@ def render_terminal(
     else:
         text = input
 
-    lines = parse_ansi(text.rstrip("\n"), THEMES[theme]["fg"])
+    lines = parse_ansi(text.rstrip("\n"), th["fg"], th["pal"])
     out = os.path.join(OUT_DIR, f"{name}.{format}")
     if format == "png":
-        render_png(lines, out, size, theme)
+        render_png(lines, out, size, th, bold_mode)
     else:
-        render_gif(lines, out, size, theme, delay)
+        render_gif(lines, out, size, th, delay, bold_mode)
 
-    return [f"Rendered {format.upper()} → {out}", Image(path=out)]
+    return [f"Rendered {format.upper()} to {out}", Image(path=out)]
 
 
 def run():

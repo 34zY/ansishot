@@ -112,7 +112,7 @@ Beaucoup d'outils (ls, bat, delta, exa) emettent alors du `38;2;r;g;b`. Message
 d'aide : si la sortie est indexee et qu'aucun `--terminal` n'est donne, suggerer soit
 `--terminal <nom>`, soit une capture truecolor pour une fidelite parfaite.
 
-## 6. CLI / MCP
+## 6. CLI / MCP [FAIT]
 
 Nouveaux flags : `--terminal NAME`, `--palette FILE`, `--bold-mode`. Le tool MCP
 `render_terminal` gagne `terminal` et `palette` (chemin ou nom). Defaults inchanges

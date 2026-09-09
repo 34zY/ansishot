@@ -102,6 +102,8 @@ ansishot recon.txt --palette ~/.Xresources             # xterm / rxvt
 Truecolor captures (`38;2;r;g;b`) are palette-independent and always exact, so a
 truecolor capture reproduces perfectly whatever palette you pass.
 
+<p align="center"><img src="examples/terminals.png" alt="same output in four terminal palettes" width="560"></p>
+
 ## Keep the real colors 🎨
 
 A plain pipe (`cmd > file.txt`) usually strips color - tools detect they aren't

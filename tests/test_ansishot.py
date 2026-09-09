@@ -172,3 +172,16 @@ def test_render_png_and_gif_produce_files(tmp_path):
     render_png(lines, str(p), 15, "dark", "both")
     render_gif(lines, str(g), 15, "dark", 0.3)
     assert p.stat().st_size > 0 and g.stat().st_size > 0
+
+
+def test_pixel_fidelity_truecolor_background(tmp_path):
+    from PIL import Image
+    from ansishot import PAD
+    size = 16
+    lines = parse_ansi("\x1b[48;2;10;120;200m          \x1b[0m", DF)  # spaces on a truecolor bg
+    p = tmp_path / "bg.png"
+    render_png(lines, str(p), size, "dark")
+    im = Image.open(p).convert("RGB")
+    lh = size + 5
+    px = im.getpixel((PAD + 20, PAD + lh + lh // 2))  # inside the first line's bg rect
+    assert px == (10, 120, 200), px
