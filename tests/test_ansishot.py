@@ -5,7 +5,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from ansishot import (PAL, THEMES, PALETTES, parse_ansi, xterm256, _reveal_points,
-                      _effective, resolve_theme, _parse_palette, render_png, render_gif)
+                      _effective, resolve_theme, _parse_palette, uses_indexed_color,
+                      render_png, render_gif)
 
 DF = THEMES["dark"]["fg"]
 
@@ -126,6 +127,16 @@ def test_import_kitty():
            + "foreground #dddddd\nbackground #010203\n")
     th = _parse_palette(raw)
     assert th["pal"][31] == (255, 0, 0) and th["bg"] == (1, 2, 3)
+
+
+def test_uses_indexed_color():
+    assert uses_indexed_color("\x1b[31mx\x1b[0m")          # base 16
+    assert uses_indexed_color("\x1b[42mx\x1b[0m")          # base bg
+    assert uses_indexed_color("\x1b[38;5;9mx")             # 256 index < 16
+    assert uses_indexed_color("\x1b[38:5:9mx")             # colon form
+    assert not uses_indexed_color("\x1b[38;2;1;2;3mx")     # truecolor
+    assert not uses_indexed_color("\x1b[38;5;200mx")       # 256 cube
+    assert not uses_indexed_color("plain text")
 
 
 def test_non_sgr_escapes_stripped():

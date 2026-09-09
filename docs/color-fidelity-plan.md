@@ -98,7 +98,7 @@ Les 16 index ANSI + default fg/bg dependent du terminal. On rend ca **donnee**.
 Tests : importer un scheme WT d'exemple et un `.itermcolors` -> dict 16+fg+bg correct ;
 `--terminal dracula` change bien le rendu d'une couleur connue.
 
-## 5. Workstream D - Capture truecolor d'abord (fidelite sans deviner)
+## 5. Workstream D - Capture truecolor d'abord (fidelite sans deviner) [FAIT]
 
 La palette ne sert que pour les captures **indexees** (16/256). Si on capture en
 **truecolor**, chaque couleur est un RGB explicite : la reproduction est exacte,

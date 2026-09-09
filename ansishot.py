@@ -375,6 +375,26 @@ def parse_ansi(text, default_fg, pal=PAL):
     return lines
 
 
+def uses_indexed_color(text):
+    """True if the capture uses palette-dependent colors (16 base or 256 index < 16).
+    Cube/grayscale 256 and truecolor are palette-independent, so they don't count."""
+    for m in re.finditer(r"\x1b\[([0-9;:]*)m", text):
+        toks = re.split(r"[;:]", m.group(1))
+        for j, t in enumerate(toks):
+            if not t.isdigit():
+                continue
+            n = int(t)
+            if 30 <= n <= 37 or 40 <= n <= 47 or 90 <= n <= 97 or 100 <= n <= 107:
+                return True
+            if n in (38, 48) and j + 2 < len(toks) and toks[j + 1] == "5":
+                try:
+                    if int(toks[j + 2]) < 16:
+                        return True
+                except ValueError:
+                    pass
+    return False
+
+
 def _canvas(lines, char_w, lh, bg):
     maxlen = max((sum(len(t) for t, _ in ln) for ln in lines), default=40)
     W = int(PAD * 2 + char_w * max(maxlen, 30))
@@ -497,6 +517,10 @@ def main():
         th = load_palette(a.palette)
     else:
         th = resolve_theme(a.terminal or ("light" if a.light else "dark"))
+        if uses_indexed_color(text):
+            print("hint: output uses palette-indexed colors, whose exact look depends on the "
+                  "terminal. Pass --terminal <name> / --palette <file>, or capture in truecolor "
+                  "(COLORTERM=truecolor) for a palette-independent, exact result.", file=sys.stderr)
     lines = parse_ansi(text.rstrip("\n"), th["fg"], th["pal"])
     if a.gif:
         out = a.output or stem + ".gif"
@@ -564,6 +588,11 @@ def _selfcheck():
                         + "".join(f"color{i} #020202\n" for i in range(2, 16))
                         + "foreground #dddddd\nbackground #010203\n")
     assert kt["pal"][31] == (255, 0, 0) and kt["bg"] == (1, 2, 3)
+    # indexed-color detection (chantier 5): base + 256 index<16 count; cube/truecolor don't
+    assert uses_indexed_color("\x1b[31mx\x1b[0m")
+    assert uses_indexed_color("\x1b[38;5;9mx") and uses_indexed_color("\x1b[38:5:9mx")
+    assert not uses_indexed_color("\x1b[38;2;1;2;3mx")
+    assert not uses_indexed_color("\x1b[38;5;200mx") and not uses_indexed_color("plain")
     # non-SGR escapes are stripped, not rendered as text
     ln = parse_ansi("\x1b]0;my title\x07\x1b[2Jkept\x1b[Kmore", df)
     assert "".join(t for t, _ in ln[0]) == "keptmore", ln
