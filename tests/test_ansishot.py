@@ -37,6 +37,29 @@ def test_background_codes_consumed_not_foreground():
     assert ln[0][0][1] == (1, 2, 3)          # bg ignored, fg still truecolor
 
 
+def test_colon_form_sgr():
+    # libvte/tmux emit colon-delimited SGR
+    assert parse_ansi("\x1b[38:5:196mx\x1b[0m", DF)[0][0][1] == (255, 0, 0)
+    assert parse_ansi("\x1b[38:2::200:100:50mx\x1b[0m", DF)[0][0][1] == (200, 100, 50)
+    assert parse_ansi("\x1b[38:2:0:1:2:3mx\x1b[0m", DF)[0][0][1] == (1, 2, 3)  # colorspace field present
+
+
+def test_non_sgr_escapes_stripped():
+    # OSC title, erase-screen (2J), erase-line (K) must not appear as text
+    ln = parse_ansi("\x1b]0;title\x07\x1b[2Jkept\x1b[Kmore", DF)
+    assert "".join(t for t, _ in ln[0]) == "keptmore"
+
+
+def test_bare_reset():
+    ln = parse_ansi("\x1b[31mred\x1b[mplain", DF)
+    assert ln[0][0][1] == PAL[31] and ln[0][1][1] == DF
+
+
+def test_malformed_sgr_does_not_crash():
+    # garbage params should be skipped, not raise
+    assert parse_ansi("\x1b[;;mx", DF)[0][0][0] == "x"
+
+
 def test_newlines_split_lines():
     assert len(parse_ansi("a\nb\nc", DF)) == 3
 

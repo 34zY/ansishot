@@ -36,7 +36,15 @@ FONT_CANDIDATES = [
     "/System/Library/Fonts/Menlo.ttc",
 ]
 PAD = 18
-SGR = re.compile(r"\x1b\[([0-9;]*)m")
+# Match any escape sequence. SGR (color/style) is captured in group 'sgr' and
+# applied; every other escape (OSC titles, cursor moves, ...) is stripped so it
+# never renders as literal text.
+ANSI = re.compile(
+    r"\x1b\[(?P<sgr>[0-9;:]*)m"          # SGR: colors & attributes (';' or ':' form)
+    r"|\x1b\][\s\S]*?(?:\x07|\x1b\\)"    # OSC string (e.g. window title)
+    r"|\x1b\[[0-9;?]*[@-~]"              # other CSI (cursor moves, erase, ...)
+    r"|\x1b[@-Z\\-_]"                     # other single-char escapes
+)
 
 
 def load_font(size):
@@ -60,33 +68,65 @@ def xterm256(n):
     return c, c, c
 
 
-def _apply_sgr(codes, fg, bold, default_fg):
-    """Update (fg, bold) from SGR integer codes (16/256/truecolor)."""
-    if not codes:
-        codes = [0]
+def _sgr_simple(c, fg, bold, default_fg):
+    """Apply a single non-extended SGR code, return (fg, bold)."""
+    if c == 0:
+        return default_fg, False
+    if c == 1:
+        return fg, True
+    if c == 22:
+        return fg, False
+    if c == 39:
+        return default_fg, bold
+    if 30 <= c <= 37:
+        return (PAL[c + 60] if bold else PAL[c]), bold  # bold -> bright variant
+    if 90 <= c <= 97:
+        return PAL[c], bold
+    return fg, bold
+
+
+def _sgr_colon(tok, fg, bold, default_fg):
+    """Apply a colon-form SGR token, e.g. '38:5:196' or '38:2::200:100:50'."""
+    sub = tok.split(":")
+    try:
+        if sub[0] == "38" and len(sub) >= 3:
+            if sub[1] == "5":
+                return xterm256(int(sub[2])), bold
+            if sub[1] == "2":
+                nums = [int(x) for x in sub[2:] if x != ""]  # colorspace field optional
+                if len(nums) >= 3:
+                    return tuple(nums[-3:]), bold
+        elif sub[0] not in ("38", "48"):        # e.g. underline '4:3' -> simple code
+            return _sgr_simple(int(sub[0]), fg, bold, default_fg)
+    except ValueError:
+        pass
+    return fg, bold                              # 48 (bg) and malformed: ignore
+
+
+def _apply_sgr(params, fg, bold, default_fg):
+    """Update (fg, bold) from an SGR parameter string (';' and ':' forms, 16/256/truecolor)."""
+    tokens = params.split(";") if params else ["0"]
     i = 0
-    while i < len(codes):
-        c = codes[i]
-        if c == 38 and i + 1 < len(codes):       # extended foreground
-            if codes[i + 1] == 5 and i + 2 < len(codes):
-                fg = xterm256(codes[i + 2]); i += 3; continue
-            if codes[i + 1] == 2 and i + 4 < len(codes):
-                fg = (codes[i + 2], codes[i + 3], codes[i + 4]); i += 5; continue
-        elif c == 48 and i + 1 < len(codes):     # extended background: consume, ignore
-            i += 3 if codes[i + 1] == 5 else 5 if codes[i + 1] == 2 else 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if ":" in tok:                           # self-contained colon-form token
+            fg, bold = _sgr_colon(tok, fg, bold, default_fg)
+            i += 1
             continue
-        if c == 0:
-            fg, bold = default_fg, False
-        elif c == 1:
-            bold = True
-        elif c == 22:
-            bold = False
-        elif c == 39:
-            fg = default_fg
-        elif 30 <= c <= 37:
-            fg = PAL[c + 60] if bold else PAL[c]  # bold -> bright variant
-        elif 90 <= c <= 97:
-            fg = PAL[c]
+        try:
+            c = int(tok) if tok else 0
+        except ValueError:
+            i += 1
+            continue
+        if c == 38 and i + 1 < len(tokens):      # ';'-form extended foreground
+            if tokens[i + 1] == "5" and i + 2 < len(tokens):
+                fg = xterm256(int(tokens[i + 2])); i += 3; continue
+            if tokens[i + 1] == "2" and i + 4 < len(tokens):
+                fg = (int(tokens[i + 2]), int(tokens[i + 3]), int(tokens[i + 4])); i += 5; continue
+        elif c == 48 and i + 1 < len(tokens):    # ';'-form extended background: consume, ignore
+            i += 3 if tokens[i + 1] == "5" else 5 if tokens[i + 1] == "2" else 1
+            continue
+        fg, bold = _sgr_simple(c, fg, bold, default_fg)
         i += 1
     return fg, bold
 
@@ -95,7 +135,7 @@ def parse_ansi(text, default_fg):
     """Return list of lines; each line = list of (text, (r,g,b)) segments."""
     text = text.replace("\r", "")
     lines, cur, fg, bold, pos = [], [], default_fg, False, 0
-    for m in SGR.finditer(text):
+    for m in ANSI.finditer(text):
         chunk = text[pos:m.start()]
         pos = m.end()
         parts = chunk.split("\n")
@@ -105,8 +145,9 @@ def parse_ansi(text, default_fg):
             if i < len(parts) - 1:
                 lines.append(cur)
                 cur = []
-        codes = [int(x) for x in m.group(1).split(";") if x != ""]
-        fg, bold = _apply_sgr(codes, fg, bold, default_fg)
+        sgr = m.group("sgr")
+        if sgr is not None:                      # SGR: apply; any other escape is stripped
+            fg, bold = _apply_sgr(sgr, fg, bold, default_fg)
     tail = text[pos:].split("\n")
     for i, part in enumerate(tail):
         if part:
@@ -234,6 +275,16 @@ def _selfcheck():
     # background codes are consumed, not mistaken for fg
     ln = parse_ansi("\x1b[48;5;21;38;2;1;2;3mx\x1b[0m", df)
     assert ln[0][0][1] == (1, 2, 3), ln
+    # colon-form SGR (libvte/tmux): 256 and truecolor, with/without colorspace field
+    assert parse_ansi("\x1b[38:5:196mx\x1b[0m", df)[0][0][1] == (255, 0, 0)
+    assert parse_ansi("\x1b[38:2::200:100:50mx\x1b[0m", df)[0][0][1] == (200, 100, 50)
+    assert parse_ansi("\x1b[38:2:0:1:2:3mx\x1b[0m", df)[0][0][1] == (1, 2, 3)
+    # non-SGR escapes are stripped, not rendered as text
+    ln = parse_ansi("\x1b]0;my title\x07\x1b[2Jkept\x1b[Kmore", df)
+    assert "".join(t for t, _ in ln[0]) == "keptmore", ln
+    # bare reset \x1b[m
+    ln = parse_ansi("\x1b[31mred\x1b[mplain", df)
+    assert ln[0][0][1] == PAL[31] and ln[0][1][1] == df, ln
     # newlines split lines
     ln = parse_ansi("a\nb\nc", df)
     assert len(ln) == 3, ln
