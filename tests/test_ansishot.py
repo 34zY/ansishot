@@ -174,6 +174,18 @@ def test_render_png_and_gif_produce_files(tmp_path):
     assert p.stat().st_size > 0 and g.stat().st_size > 0
 
 
+def test_dots_optional(tmp_path):
+    from PIL import Image
+    from ansishot import PAD
+    lines = parse_ansi("hello", DF)
+    on, off = tmp_path / "on.png", tmp_path / "off.png"
+    render_png(lines, str(on), 15, "dark", "weight", dots=True)
+    render_png(lines, str(off), 15, "dark", "weight", dots=False)
+    a = Image.open(on).convert("RGB").getpixel((PAD + 6, PAD // 2 + 6))
+    b = Image.open(off).convert("RGB").getpixel((PAD + 6, PAD // 2 + 6))
+    assert a != b  # dot present vs absent at the first circle's center
+
+
 def test_pixel_fidelity_truecolor_background(tmp_path):
     from PIL import Image
     from ansishot import PAD

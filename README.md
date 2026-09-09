@@ -78,6 +78,7 @@ Exposes one tool - `render_terminal(input, format, theme, size, delay)` - return
 | `--light` | dark | light theme |
 | `--terminal` | - | reproduce a terminal's palette: `campbell`, `tango`, `dracula`, `onedark`, `solarized-dark`, `solarized-light` |
 | `--bold-mode` | `weight` | how bold renders: `weight` (bold font), `bright` (brighten base colors), `both` |
+| `--no-dots` | dots on | hide the top-left window dots |
 | `-o` | `<input>.png/.gif` | output path |
 
 ## Match the target terminal 🎯

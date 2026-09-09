@@ -417,10 +417,19 @@ def _effective(st, theme_bg, bold_mode, pal=PAL):
     return fg, bg
 
 
-def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode, pal=PAL):
+def _aa_circle(img, x, y, dia, color, ss=4):
+    """Paste an anti-aliased filled circle (supersampled x4, LANCZOS-downscaled)."""
+    big = Image.new("RGBA", (dia * ss, dia * ss), (0, 0, 0, 0))
+    ImageDraw.Draw(big).ellipse([0, 0, dia * ss - 1, dia * ss - 1], fill=color)
+    small = big.resize((dia, dia), Image.LANCZOS)
+    img.paste(small, (x, y), small)
+
+
+def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode, pal=PAL, dots=True):
     d = ImageDraw.Draw(img)
-    for i, dot in enumerate([(255, 95, 86), (255, 189, 46), (39, 201, 63)]):
-        d.ellipse([PAD + i * 20, PAD // 2, PAD + i * 20 + 12, PAD // 2 + 12], fill=dot)
+    if dots:
+        for i, col in enumerate([(255, 95, 86), (255, 189, 46), (39, 201, 63)]):
+            _aa_circle(img, PAD + i * 20, PAD // 2, 13, col)
     y = PAD + lh
     for ln in lines:
         x = PAD
@@ -439,13 +448,13 @@ def _draw(img, lines, fonts, char_w, lh, theme_bg, bold_mode, pal=PAL):
         y += lh
 
 
-def render_png(lines, out, size, theme, bold_mode="weight"):
+def render_png(lines, out, size, theme, bold_mode="weight", dots=True):
     c = resolve_theme(theme)
     fonts = _font_variants(size)
     lh = size + 5
     char_w = ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("M", font=fonts[(False, False)]) or size * 0.6
     img = _canvas(lines, char_w, lh, c["bg"])
-    _draw(img, lines, fonts, char_w, lh, c["bg"], bold_mode, c["pal"])
+    _draw(img, lines, fonts, char_w, lh, c["bg"], bold_mode, c["pal"], dots)
     img.save(out)
     return img.size
 
@@ -471,7 +480,7 @@ def _reveal_points(lines):
     return sorted(set(pts))
 
 
-def render_gif(lines, out, size, theme, delay, bold_mode="weight"):
+def render_gif(lines, out, size, theme, delay, bold_mode="weight", dots=True):
     c = resolve_theme(theme)
     fonts = _font_variants(size)
     lh = size + 5
@@ -480,7 +489,7 @@ def render_gif(lines, out, size, theme, delay, bold_mode="weight"):
     frames, durations = [], []
     for k in _reveal_points(lines):
         f = base.copy()
-        _draw(f, lines[:k], fonts, char_w, lh, c["bg"], bold_mode, c["pal"])
+        _draw(f, lines[:k], fonts, char_w, lh, c["bg"], bold_mode, c["pal"], dots)
         frames.append(f.convert("P", palette=Image.ADAPTIVE))
         durations.append(int(delay * 1000))
     durations[-1] = 2500  # hold final frame
@@ -504,6 +513,8 @@ def main():
                          ".itermcolors, Kitty .conf, or Xresources)")
     ap.add_argument("--bold-mode", choices=("weight", "bright", "both"), default="weight",
                     help="how bold renders: weight (bold font), bright (brighten base colors), or both")
+    ap.add_argument("--no-dots", dest="dots", action="store_false",
+                    help="hide the top-left window dots")
     a = ap.parse_args()
 
     if a.input == "-":
@@ -524,10 +535,10 @@ def main():
     lines = parse_ansi(text.rstrip("\n"), th["fg"], th["pal"])
     if a.gif:
         out = a.output or stem + ".gif"
-        size = render_gif(lines, out, a.size, th, a.delay, a.bold_mode)
+        size = render_gif(lines, out, a.size, th, a.delay, a.bold_mode, a.dots)
     else:
         out = a.output or stem + ".png"
-        size = render_png(lines, out, a.size, th, a.bold_mode)
+        size = render_png(lines, out, a.size, th, a.bold_mode, a.dots)
     print(f"wrote {out} {size}")
 
 

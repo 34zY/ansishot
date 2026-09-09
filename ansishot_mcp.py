@@ -29,6 +29,7 @@ def render_terminal(
     size: int = 15,
     delay: float = 0.7,
     bold_mode: str = "weight",
+    dots: bool = True,
     name: str = "terminal",
 ) -> list:
     """Render terminal output (with ANSI colors) to a PNG or animated GIF.
@@ -47,6 +48,7 @@ def render_terminal(
         delay: Seconds between a command and its output, GIF only.
         bold_mode: how bold renders - weight (bold font), bright (brighten base
             colors), or both.
+        dots: draw the top-left window dots (set False to hide them).
         name: Base filename (no extension) for the output.
 
     Returns the output file path plus the rendered image inline.
@@ -70,9 +72,9 @@ def render_terminal(
     lines = parse_ansi(text.rstrip("\n"), th["fg"], th["pal"])
     out = os.path.join(OUT_DIR, f"{name}.{format}")
     if format == "png":
-        render_png(lines, out, size, th, bold_mode)
+        render_png(lines, out, size, th, bold_mode, dots)
     else:
-        render_gif(lines, out, size, th, delay, bold_mode)
+        render_gif(lines, out, size, th, delay, bold_mode, dots)
 
     return [f"Rendered {format.upper()} to {out}", Image(path=out)]
 
