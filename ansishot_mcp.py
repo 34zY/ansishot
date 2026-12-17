@@ -9,7 +9,14 @@ Host config is one line, e.g. Claude: {"mcpServers":{"ansishot":{"command":"ansi
 import os
 import tempfile
 
-from mcp.server.fastmcp import FastMCP, Image
+import importlib
+
+try:  # mcp v1
+    _m = importlib.import_module("mcp.server.fastmcp")
+except ModuleNotFoundError:  # mcp v2: FastMCP renamed to MCPServer
+    _m = importlib.import_module("mcp.server.mcpserver")
+FastMCP = getattr(_m, "FastMCP", None) or getattr(_m, "MCPServer")
+Image = getattr(_m, "Image")
 
 from ansishot import THEME_NAMES, resolve_theme, load_palette, parse_ansi, render_png, render_gif
 
