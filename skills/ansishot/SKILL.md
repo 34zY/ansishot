@@ -45,7 +45,7 @@ need `--terminal <palette>` matching the terminal the operator actually saw.
 
 ## MCP
 
-Serveur stdio `ansishot-mcp` (install: `pip install "ansishot[mcp]"`), one
+Serveur stdio `ansishot-mcp` (install: `pip install "ansishot[mcp] @ git+https://github.com/34zY/ansishot"`), one
 tool: `render_terminal(input, format, terminal, palette, size, delay, bold_mode, dots, name)`.
 `input` is raw text OR a path to an existing .txt file. `format` is png|gif.
 Returns the output path plus the image inline. Default output dir:

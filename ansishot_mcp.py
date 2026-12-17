@@ -1,7 +1,7 @@
 """ansishot MCP server - exposes the renderer to any MCP host (Claude, OpenCode,
 Hermes, Cursor, ...). Thin wrapper over the ansishot core; requires `mcp`:
 
-    pip install "ansishot[mcp]"
+    pip install "ansishot[mcp] @ git+https://github.com/34zY/ansishot"
     ansishot-mcp            # stdio server
 
 Host config is one line, e.g. Claude: {"mcpServers":{"ansishot":{"command":"ansishot-mcp"}}}

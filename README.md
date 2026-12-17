@@ -15,7 +15,7 @@ Full ANSI color · animated GIFs · one command · zero config.</p>
 </p>
 
 ```bash
-pip install ansishot
+pip install git+https://github.com/34zY/ansishot
 ansishot recon.txt --gif        # -> recon.gif  🎬
 ```
 
@@ -57,13 +57,13 @@ cat output | ansishot - -o out.png # from stdin
 **MCP server** - one server, every MCP host (Claude, OpenCode, Cursor, Hermes…):
 
 ```bash
-pip install "ansishot[mcp]"
+pip install "ansishot[mcp] @ git+https://github.com/34zY/ansishot"
 ```
 
 <table>
 <tr><td><b>Claude</b></td><td><code>{ "mcpServers": { "ansishot": { "command": "ansishot-mcp" } } }</code></td></tr>
 <tr><td><b>OpenCode</b></td><td><code>{ "mcp": { "ansishot": { "type": "local", "command": ["ansishot-mcp"] } } }</code></td></tr>
-<tr><td><b>Any client</b></td><td>stdio server, command <code>ansishot-mcp</code> (or <code>uvx --from "ansishot[mcp]" ansishot-mcp</code>)</td></tr>
+<tr><td><b>Any client</b></td><td>stdio server, command <code>ansishot-mcp</code> (or <code>uvx --from "ansishot[mcp] @ git+https://github.com/34zY/ansishot" ansishot-mcp</code>)</td></tr>
 </table>
 
 Exposes one tool - `render_terminal(input, format, theme, size, delay)` - returning the image inline.
