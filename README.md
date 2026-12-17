@@ -4,10 +4,15 @@
 Full ANSI color · animated GIFs · one command · zero config.</p>
 
 <p align="center">
+  <img src="docs/social-preview.png" alt="ansishot - terminal ANSI output rendered to clean PNGs and GIFs" width="640">
+</p>
+
+<p align="center">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-green">
   <img alt="Python" src="https://img.shields.io/badge/python-3.9%2B-blue">
   <img alt="deps" src="https://img.shields.io/badge/deps-pillow-orange">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-ready-8A2BE2">
+  <img alt="Release" src="https://img.shields.io/github/v/release/34zY/ansishot">
 </p>
 
 <p align="center">
